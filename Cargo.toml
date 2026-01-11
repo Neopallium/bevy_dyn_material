@@ -1,0 +1,62 @@
+[package]
+name = "bevy_dyn_material"
+version = "0.1.0"
+edition = "2024"
+authors = ["Robert G. Jakabosky <rjakabosky+neopallium@neoawareness.com>"]
+license = "MIT/Apache-2.0"
+description = "Dynamic Material for Bevy."
+keywords = ["material", "bevy"]
+repository = "https://github.com/Neopallium/bevy_dyn_material"
+homepage = "https://github.com/Neopallium/bevy_dyn_material"
+
+exclude = ["examples/*", "assets/textures/*"]
+
+[features]
+default = ["egui", "file_watcher"]
+
+# file/embed watcher
+file_watcher = ["bevy/file_watcher", "bevy/embedded_watcher"]
+
+egui = ["dep:egui", "egui_extras"]
+
+[dependencies]
+anyhow = "1.0"
+log = "0.4"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1" }
+
+glam = { version = "0.30", features = ["serde"] }
+
+bevy = { version = "0.17", default-features = false, features = [
+	"bevy_asset",
+	"bevy_render",
+	"bevy_pbr",
+] }
+bevy_egui = { version = "0.38", default-features = false }
+egui = { version = "0.33", default-features = false, optional = true }
+egui_extras = { version = "0.33", default-features = false, optional = true }
+
+[dev-dependencies]
+bevy = { version = "0.17", features = [
+	"basis-universal",
+	"jpeg",
+	"tga",
+	"exr",
+	"zlib",
+	"ktx2",
+] }
+
+bevy_egui = { version = "0.38" }
+egui = { version = "0.33" }
+egui_extras = { version = "0.33" }
+
+bevy-inspector-egui = { version = "0.35" }
+bevy_panorbit_camera = { version = "0.33", features = ["bevy_egui"] }
+
+# Enable a small amount of optimization in debug mode
+[profile.dev]
+opt-level = 1
+
+# Enable high optimizations for dependencies (incl. Bevy), but not for our code:
+[profile.dev.package."*"]
+opt-level = 3
