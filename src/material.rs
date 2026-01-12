@@ -1,9 +1,8 @@
-use crate::extended_material::{
-    ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
-};
+use crate::extended_material::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey};
 use bevy::{
     ecs::system::{SystemParamItem, lifetimeless::SRes},
     mesh::MeshVertexBufferLayoutRef,
+    pbr::{MaterialPipeline, MaterialPipelineKey},
     prelude::*,
     reflect::Reflect,
     render::{
@@ -169,6 +168,10 @@ impl AsBindGroup for DynMaterial {
             );
         }
 
+        eprintln!(
+            "Number of DynMaterial bind group layout entries: {}",
+            entries.len()
+        );
         entries
     }
 
@@ -179,10 +182,25 @@ impl AsBindGroup for DynMaterial {
 
 impl MaterialExtension for DynMaterial {
     fn specialize(
-        _pipeline: &MaterialExtensionPipeline,
+        pipeline: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        layout: &MeshVertexBufferLayoutRef,
+        key: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        let key = MaterialPipelineKey {
+            mesh_key: key.mesh_key,
+            bind_group_data: key.bind_group_data,
+        };
+        <Self as Material>::specialize(pipeline, descriptor, layout, key)
+    }
+}
+
+impl Material for DynMaterial {
+    fn specialize(
+        _pipeline: &MaterialPipeline,
         descriptor: &mut RenderPipelineDescriptor,
         _layout: &MeshVertexBufferLayoutRef,
-        key: MaterialExtensionKey<Self>,
+        key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         //eprintln!("-- mesh.layout={layout:#?}");
         //eprintln!("-- pipeline.layout={:#?}", descriptor.layout);

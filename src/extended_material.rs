@@ -4,12 +4,9 @@ use bevy::{
     asset::Asset,
     ecs::system::SystemParamItem,
     mesh::MeshVertexBufferLayoutRef,
-    pbr::{
-        Material, MaterialPipeline, MaterialPipelineKey, MeshPipeline, MeshPipelineKey,
-        OpaqueRendererMethod,
-    },
+    pbr::{Material, MaterialPipeline, MaterialPipelineKey, MeshPipelineKey, OpaqueRendererMethod},
     platform::{collections::HashSet, hash::FixedHasher},
-    reflect::{impl_type_path, Reflect},
+    reflect::{Reflect, impl_type_path},
     render::{
         alpha::AlphaMode,
         render_resource::{
@@ -21,10 +18,6 @@ use bevy::{
     },
     shader::ShaderRef,
 };
-
-pub struct MaterialExtensionPipeline {
-    pub mesh_pipeline: MeshPipeline,
-}
 
 pub struct MaterialExtensionKey<E: MaterialExtension> {
     pub mesh_key: MeshPipelineKey,
@@ -85,7 +78,7 @@ pub trait MaterialExtension: Asset + AsBindGroup + Clone + Sized {
     )]
     #[inline]
     fn specialize(
-        pipeline: &MaterialExtensionPipeline,
+        pipeline: &MaterialPipeline,
         descriptor: &mut RenderPipelineDescriptor,
         layout: &MeshVertexBufferLayoutRef,
         key: MaterialExtensionKey<Self>,
@@ -226,6 +219,7 @@ impl<B: Material, E: MaterialExtension> AsBindGroup for ExtendedMaterial<B, E> {
                 entries.push(entry);
             }
         }
+        //eprintln!("bind_group_layout_entries: {:#?}", entries);
         entries
     }
 
@@ -350,9 +344,7 @@ impl<B: Material, E: MaterialExtension> Material for ExtendedMaterial<B, E> {
 
         // Call the extended material's specialize function afterwards
         E::specialize(
-            &MaterialExtensionPipeline {
-                mesh_pipeline: pipeline.mesh_pipeline.clone(),
-            },
+            pipeline,
             descriptor,
             layout,
             MaterialExtensionKey {

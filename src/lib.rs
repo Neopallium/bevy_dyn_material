@@ -18,6 +18,7 @@ pub struct DynMaterialPlugin;
 impl Plugin for DynMaterialPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(MaterialPlugin::<StandardDynMaterial>::default())
+            .add_plugins(MaterialPlugin::<DynMaterial>::default())
             .register_asset_reflect::<StandardDynMaterial>()
             .register_asset_reflect::<DynMaterial>();
     }
