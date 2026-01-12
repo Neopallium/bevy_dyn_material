@@ -11,6 +11,9 @@ homepage = "https://github.com/Neopallium/bevy_dyn_material"
 
 exclude = ["examples/*", "assets/textures/*"]
 
+[patch.crates-io]
+bevy_egui = { path = "../bevy/bevy_egui/" }
+
 [features]
 default = ["egui", "file_watcher"]
 
