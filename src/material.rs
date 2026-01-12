@@ -8,7 +8,7 @@ use bevy::{
     render::{
         render_asset::RenderAssets,
         render_resource::{
-            binding_types::{sampler, texture_2d, uniform_buffer},
+            binding_types::{sampler, texture_2d, uniform_buffer_sized},
             *,
         },
         renderer::RenderDevice,
@@ -35,35 +35,63 @@ pub type StandardDynMaterial<const I: usize = 1> =
 pub type StandardDynMaterial2 = StandardDynMaterial<2>;
 pub type DynMaterial2 = DynMaterial<2>;
 
-#[derive(Reflect, Default, Debug, Clone)]
-#[reflect(Default, Debug)]
-pub struct NamedTexture {
-    pub name: String,
-    pub texture: Handle<Image>,
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct DynTextureBindingType {
+    pub sampler: Option<SamplerBindingType>,
+    pub sample_type: TextureSampleType,
+    pub view_dimension: TextureViewDimension,
+    pub multisampled: bool,
+    pub visiblity: ShaderStages,
 }
 
-#[derive(Asset, Reflect, Debug, Clone)]
+impl Default for DynTextureBindingType {
+    fn default() -> Self {
+        Self {
+            sampler: Some(SamplerBindingType::Filtering),
+            sample_type: TextureSampleType::Float { filterable: true },
+            view_dimension: TextureViewDimension::D2,
+            multisampled: false,
+            visiblity: ShaderStages::FRAGMENT,
+        }
+    }
+}
+
+#[derive(Reflect, Default, Debug, Clone)]
+#[reflect(Default, Debug)]
+pub struct DynTexture {
+    pub name: String,
+    pub texture: Handle<Image>,
+    #[reflect(ignore)]
+    pub binding_type: DynTextureBindingType,
+}
+
+#[derive(Asset, Reflect, Default, Debug, Clone)]
 #[reflect(Default, Debug)]
 pub struct DynMaterial<const I: usize = 1> {
     pub uniform: DynUniforms,
-    pub textures_2d: Vec<NamedTexture>,
+    pub textures: Vec<DynTexture>,
     #[reflect(ignore)]
     pub shaders: MaterialShaders,
-}
-
-impl<const I: usize> Default for DynMaterial<I> {
-    fn default() -> Self {
-        Self {
-            uniform: Default::default(),
-            textures_2d: Default::default(),
-            shaders: Default::default(),
-        }
-    }
 }
 
 impl<const I: usize> DynMaterial<I> {
     pub fn push_value(&mut self, name: String, value: DynMaterialValue) {
         self.uniform.push_value(name, value);
+    }
+
+    pub fn add_texture_2d(&mut self, name: String, texture: Handle<Image>) {
+        if self.textures.len() < MAX_DYN_TEXTURE_COUNT {
+            self.textures.push(DynTexture {
+                name,
+                texture,
+                ..Default::default()
+            });
+        } else {
+            eprintln!(
+                "DynMaterial: maximum number of textures ({}) reached, cannot add more.",
+                MAX_DYN_TEXTURE_COUNT
+            );
+        }
     }
 
     pub fn shader_fields(&self) -> String {
@@ -78,7 +106,7 @@ impl<const I: usize> DynMaterial<I> {
 @group(#{{MATERIAL_BIND_GROUP}}) @binding({DYN_MATERIAL_BINDING_START}) var<uniform> {uniform_name}: {uniform_ty_name};
 "#));
         // Add texture and sampler bindings.
-        for (idx, texture) in self.textures_2d.iter().enumerate() {
+        for (idx, texture) in self.textures.iter().enumerate() {
             let name = if texture.name.is_empty() {
                 format!("texture_{}", idx)
             } else {
@@ -131,7 +159,7 @@ impl<const I: usize> AsBindGroup for DynMaterial<I> {
 
         for idx in 0..MAX_DYN_TEXTURE_COUNT {
             let binding_idx = DYN_MATERIAL_BINDING_START + bindings.len() as u32;
-            let texture = self.textures_2d.get(idx).map(|t| &t.texture);
+            let texture = self.textures.get(idx).map(|t| &t.texture);
 
             // Get the texture view and sampler for the texture or fallback image.
             let (texture_view, sampler) = if let Some(image) = &texture {
@@ -172,7 +200,7 @@ impl<const I: usize> AsBindGroup for DynMaterial<I> {
     {
         let mut entries = vec![
             // Uniform buffer slot.
-            uniform_buffer::<DynUniformData>(false).build(
+            uniform_buffer_sized(false, None).build(
                 DYN_MATERIAL_BINDING_START,
                 ShaderStages::VERTEX | ShaderStages::FRAGMENT,
             ),

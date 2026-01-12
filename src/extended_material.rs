@@ -219,7 +219,6 @@ impl<B: Material, E: MaterialExtension> AsBindGroup for ExtendedMaterial<B, E> {
                 entries.push(entry);
             }
         }
-        //eprintln!("bind_group_layout_entries: {:#?}", entries);
         entries
     }
 
