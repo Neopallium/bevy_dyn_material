@@ -30,18 +30,21 @@ pub struct MaterialShaders {
     pub fragment: Option<Handle<Shader>>,
 }
 
-pub type StandardDynMaterial = ExtendedMaterial<StandardMaterial, DynMaterial>;
+pub type StandardDynMaterial<const I: usize = 1> =
+    ExtendedMaterial<StandardMaterial, DynMaterial<I>>;
+pub type StandardDynMaterial2 = StandardDynMaterial<2>;
+pub type DynMaterial2 = DynMaterial<2>;
 
 #[derive(Asset, Reflect, Debug, Clone)]
 #[reflect(Default, Debug)]
-pub struct DynMaterial {
+pub struct DynMaterial<const I: usize = 1> {
     pub uniform: DynUniforms,
     pub textures_2d: Vec<Handle<Image>>,
     #[reflect(ignore)]
     pub shaders: MaterialShaders,
 }
 
-impl Default for DynMaterial {
+impl<const I: usize> Default for DynMaterial<I> {
     fn default() -> Self {
         Self {
             uniform: Default::default(),
@@ -51,7 +54,7 @@ impl Default for DynMaterial {
     }
 }
 
-impl DynMaterial {
+impl<const I: usize> DynMaterial<I> {
     pub fn push_value(&mut self, name: String, value: DynMaterialValue) {
         self.uniform.push_value(name, value);
     }
@@ -67,17 +70,26 @@ impl DynMaterial {
         code.push_str(&format!(r#"}};
 @group(#{{MATERIAL_BIND_GROUP}}) @binding({DYN_MATERIAL_BINDING_START}) var<uniform> {uniform_name}: {uniform_ty_name};
 "#));
+        // Add texture and sampler bindings.
+        for idx in 0..self.textures_2d.len() {
+            let texture_idx = DYN_MATERIAL_BINDING_START + 1 + (idx * 2) as u32;
+            let sampler_idx = texture_idx + 1;
+            code.push_str(&format!(
+                r#"@group(#{{MATERIAL_BIND_GROUP}}) @binding({texture_idx}) var texture_2d_{idx}: texture_2d<f32>;
+@group(#{{MATERIAL_BIND_GROUP}}) @binding({sampler_idx}) var sampler_2d_{idx}: sampler;
+"#));
+        }
         code
     }
 }
 
-impl From<&DynMaterial> for MaterialShaders {
-    fn from(material: &DynMaterial) -> Self {
+impl<const I: usize> From<&DynMaterial<I>> for MaterialShaders {
+    fn from(material: &DynMaterial<I>) -> Self {
         material.shaders.clone()
     }
 }
 
-impl AsBindGroup for DynMaterial {
+impl<const I: usize> AsBindGroup for DynMaterial<I> {
     type Data = MaterialShaders;
 
     type Param = (SRes<RenderAssets<GpuImage>>, SRes<FallbackImage>);
@@ -168,10 +180,11 @@ impl AsBindGroup for DynMaterial {
             );
         }
 
-        eprintln!(
-            "Number of DynMaterial bind group layout entries: {}",
-            entries.len()
-        );
+        //eprintln!(
+        //    "Number of DynMaterial bind group layout entries: {} for material {}",
+        //    entries.len(),
+        //    std::any::type_name::<Self>(),
+        //);
         entries
     }
 
@@ -180,7 +193,7 @@ impl AsBindGroup for DynMaterial {
     }
 }
 
-impl MaterialExtension for DynMaterial {
+impl<const I: usize> MaterialExtension for DynMaterial<I> {
     fn specialize(
         pipeline: &MaterialPipeline,
         descriptor: &mut RenderPipelineDescriptor,
@@ -195,7 +208,7 @@ impl MaterialExtension for DynMaterial {
     }
 }
 
-impl Material for DynMaterial {
+impl<const I: usize> Material for DynMaterial<I> {
     fn specialize(
         _pipeline: &MaterialPipeline,
         descriptor: &mut RenderPipelineDescriptor,

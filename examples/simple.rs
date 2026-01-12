@@ -27,15 +27,23 @@ fn main() {
         FrameTimeDiagnosticsPlugin::default(),
     ));
 
-    app.add_plugins(DynMaterialPlugin)
+    app.add_plugins(DynMaterialPlugin::<1>)
+        .add_plugins(DynMaterialPlugin::<2>)
         .add_plugins(
             bevy_inspector_egui::quick::WorldInspectorPlugin::default()
                 .run_if(input_toggle_active(false, KeyCode::Escape)),
         )
-        .init_resource::<ShaderEditor>()
         .add_plugins(bevy_panorbit_camera::PanOrbitCameraPlugin)
         .add_systems(Startup, setup)
-        .add_systems(EguiPrimaryContextPass, edit_shader)
+        .add_systems(
+            EguiPrimaryContextPass,
+            (
+                shader_editor_mat::<1>,
+                shader_editor_mat::<2>,
+                update_shader_bindings::<1>,
+                update_shader_bindings::<2>,
+            ),
+        )
         .add_systems(Update, handle_quit);
 
     app.run();
@@ -47,30 +55,19 @@ fn handle_quit(input: Res<ButtonInput<KeyCode>>, mut exit: MessageWriter<AppExit
     }
 }
 
-#[derive(Resource)]
-pub struct ShaderEditor {
-    code: String,
-    changed: bool,
-    pub material: DynMaterial,
+fn create_dyn_material<const I: usize>(color: Color) -> DynMaterial<I> {
+    let mut material = DynMaterial::default();
+    // Set some values in the dynamic material.
+    material.push_value("float".to_string(), DynMaterialValue::Float(0.5));
+    material.push_value("float2".to_string(), DynMaterialValue::Float(0.2));
+    material.push_value("color".to_string(), DynMaterialValue::Color(color));
+    material.push_value("float3".to_string(), DynMaterialValue::Float(0.1));
+    material
 }
 
-impl Default for ShaderEditor {
-    fn default() -> Self {
-        let mut material = DynMaterial::default();
-        // Set some values in the dynamic material.
-        material.push_value("float".to_string(), DynMaterialValue::Float(0.5));
-        material.push_value("float2".to_string(), DynMaterialValue::Float(0.2));
-        material.push_value(
-            "color".to_string(),
-            DynMaterialValue::Color(Color::linear_rgba(1.0, 0.0, 0.0, 1.0)),
-        );
-        material.push_value("float3".to_string(), DynMaterialValue::Float(0.1));
-
-        let bindings = material.shader_code_bindings("DynUniforms", "material_u");
-
-        let mut code = String::new();
-        code.push_str(
-            r#"
+const START_DYN_MATERIAL_BINDINGS: &str = "// START_DYN_MATERIAL_BINDINGS";
+const END_DYN_MATERIAL_BINDINGS: &str = "// END_DYN_MATERIAL_BINDINGS";
+const SHADER_DEFAULT_CODE: &str = r#"
 #ifdef PREPASS_PIPELINE
 #import bevy_pbr::{
   prepass_io::{Vertex, VertexOutput, FragmentOutput},
@@ -81,11 +78,15 @@ impl Default for ShaderEditor {
 }
 #endif
 
-"#,
-        );
-        code.push_str(&bindings);
-        code.push_str(
-            r#"
+// START_DYN_MATERIAL_BINDINGS
+struct DynUniforms {
+  color: vec4<f32>,
+  float: f32,
+  float2: f32,
+  float3: f32,
+};
+@group({{MATERIAL_BIND_GROUP}}) @binding(100) var<uniform> material_u: DynUniforms;
+// END_DYN_MATERIAL_BINDINGS
 
 @fragment
 fn fragment(
@@ -96,23 +97,49 @@ fn fragment(
   out.color = vec4<f32>(material_u.float, material_u.float2, material_u.float3 , 0.0);
   out.color = material_u.color;
   return out;
-}"#,
-        );
+}
+"#;
 
+#[derive(Component)]
+pub struct ShaderEditor<const I: usize = 1> {
+    name: String,
+    show: bool,
+    key: KeyCode,
+    code: String,
+    changed: bool,
+    bindings: String,
+}
+
+impl<const I: usize> Default for ShaderEditor<I> {
+    fn default() -> Self {
         Self {
-            changed: false, //true,
-            material,
-            code,
+            name: format!("ShaderEditor I={}", I),
+            show: false,
+            key: KeyCode::KeyS,
+            changed: true, // Force the shader to be compiled at start.
+            code: SHADER_DEFAULT_CODE.to_string(),
+            bindings: String::new(),
         }
     }
 }
 
-impl ShaderEditor {
-    pub fn show(&mut self, ctx: &egui::Context, open: &mut bool) {
-        egui::Window::new("Shader editor")
-            .open(open)
-            .default_height(500.0)
+impl<const I: usize> ShaderEditor<I> {
+    pub fn new(name: String, key: KeyCode) -> Self {
+        Self {
+            name,
+            key,
+            ..Default::default()
+        }
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context) {
+        let mut open = self.show;
+        egui::Window::new(&self.name)
+            .open(&mut open)
+            .default_height(700.0)
             .show(ctx, |ui| self.ui(ui));
+
+        self.show = open;
     }
 
     pub fn ui(&mut self, ui: &mut egui::Ui) {
@@ -150,44 +177,155 @@ impl ShaderEditor {
         self.changed = false;
         Some(Shader::from_wgsl(self.code.clone(), ""))
     }
+
+    pub fn update_bindings(&mut self, material: &DynMaterial<I>) {
+        let bindings = material.shader_code_bindings("DynUniforms", "material_u");
+        if self.bindings == bindings {
+            return;
+        }
+        let start = self
+            .code
+            .find(START_DYN_MATERIAL_BINDINGS)
+            .expect("Could not find START_DYN_MATERIAL_BINDINGS")
+            + START_DYN_MATERIAL_BINDINGS.len()
+            + 1;
+        let end = self
+            .code
+            .find(END_DYN_MATERIAL_BINDINGS)
+            .expect("Could not find END_DYN_MATERIAL_BINDINGS");
+        self.code.replace_range(start..end, &bindings);
+        self.bindings = bindings;
+        self.changed = true;
+    }
 }
 
-fn edit_shader(
+fn shader_editor_mat<const I: usize>(
     input: Res<ButtonInput<KeyCode>>,
-    mut show_editor: Local<bool>,
-    mut editor: ResMut<ShaderEditor>,
+    mut editors: Query<(
+        &mut ShaderEditor<I>,
+        &MeshMaterial3d<StandardDynMaterial<I>>,
+    )>,
     mut contexts: EguiContexts,
     mut shaders: ResMut<Assets<Shader>>,
-    mut materials: ResMut<Assets<StandardDynMaterial>>,
+    mut materials: ResMut<Assets<StandardDynMaterial<I>>>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?;
-    if !ctx.wants_keyboard_input() && input.just_pressed(KeyCode::KeyS) {
-        *show_editor = !*show_editor;
-    }
-    editor.show(ctx, &mut show_editor);
+    let ctrl = input.pressed(KeyCode::ControlLeft);
 
-    if let Some(shader) = editor.recompile() {
-        eprintln!("Recompile shader: {shader:#?}");
-        let shader = shaders.add(shader);
-        for (_, mat) in materials.iter_mut() {
-            mat.extension.shaders.fragment = Some(shader.clone());
+    for (mut editor, material) in editors.iter_mut() {
+        if !ctx.wants_keyboard_input() && (ctrl && input.just_pressed(editor.key)) {
+            editor.show = !editor.show;
+        }
+        editor.show(ctx);
+
+        if let Some(shader) = editor.recompile() {
+            eprintln!("Recompile shader: {shader:#?}");
+            let shader = shaders.add(shader);
+            if let Some(mat) = materials.get_mut(&material.0) {
+                mat.extension.shaders.fragment = Some(shader.clone());
+            }
         }
     }
 
     Ok(())
 }
 
+fn update_shader_bindings<const I: usize>(
+    mut entities: Query<
+        (
+            &mut ShaderEditor<I>,
+            &MeshMaterial3d<StandardDynMaterial<I>>,
+        ),
+        Changed<MeshMaterial3d<StandardDynMaterial<I>>>,
+    >,
+    materials: Res<Assets<StandardDynMaterial<I>>>,
+) {
+    for (mut editor, material) in entities.iter_mut() {
+        if let Some(material) = materials.get(&material.0) {
+            editor.update_bindings(&material.extension);
+        }
+    }
+}
+
+/// Create a parent cube with 4 child cubes, each using dynamic materials.
+fn create_cube_with_children<const I: usize>(
+    commands: &mut Commands,
+    translation: Vec3,
+    base: &StandardMaterial,
+    cube_mesh: &Mesh3d,
+    dyn_materials: &mut Assets<StandardDynMaterial<I>>,
+    id: usize,
+) {
+    let (parent_key, child_keys) = if id == 1 {
+        (
+            KeyCode::KeyS,
+            [
+                KeyCode::Digit1,
+                KeyCode::Digit2,
+                KeyCode::Digit3,
+                KeyCode::Digit4,
+            ],
+        )
+    } else {
+        (
+            KeyCode::KeyD,
+            [
+                KeyCode::Digit5,
+                KeyCode::Digit6,
+                KeyCode::Digit7,
+                KeyCode::Digit8,
+            ],
+        )
+    };
+
+    let material = create_dyn_material(Color::linear_rgba(1.0, 0.0, 0.0, 1.0));
+    let mut editor = ShaderEditor::<I>::new(format!("Parent cube {id}, I={I}"), parent_key);
+    editor.update_bindings(&material);
+
+    let material = MeshMaterial3d(dyn_materials.add(StandardDynMaterial {
+        base: base.clone(),
+        extension: material,
+    }));
+    commands
+        .spawn((
+            cube_mesh.clone(),
+            material.clone(),
+            Transform::from_translation(translation),
+            Name::new(format!("Parent cube {id}")),
+            editor,
+        ))
+        .with_children(|commands| {
+            for (i, child_key) in child_keys.iter().enumerate() {
+                let material = create_dyn_material(Color::linear_rgba(1.0, 0.0, 0.0, 1.0));
+                let mut editor =
+                    ShaderEditor::<I>::new(format!("Child cube {id} {i}, I={I}"), *child_key);
+                editor.update_bindings(&material);
+
+                let material = MeshMaterial3d(dyn_materials.add(StandardDynMaterial {
+                    base: base.clone(),
+                    extension: material,
+                }));
+                commands.spawn((
+                    cube_mesh.clone(),
+                    material.clone(),
+                    Transform::from_xyz(-1.2 + i as f32 * 0.8, -0.25, 0.7)
+                        .with_scale(Vec3::splat(0.5)),
+                    Name::new(format!("Child cube {id} {i}")),
+                    editor,
+                ));
+            }
+        });
+}
+
 /// set up a simple 3D scene
 fn setup(
     mut commands: Commands,
-    editor: Res<ShaderEditor>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut dyn_materials: ResMut<Assets<StandardDynMaterial>>,
+    mut dyn_materials2: ResMut<Assets<StandardDynMaterial2>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     asset_server: Res<AssetServer>,
 ) {
-    let dyn_material = editor.material.clone();
-
     // circular base
     commands.spawn((
         Mesh3d(meshes.add(Circle::new(4.0))),
@@ -195,13 +333,6 @@ fn setup(
         Transform::from_xyz(0.0, -0.5, 1.0)
             .with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)),
     ));
-    let mat1 = MeshMaterial3d(dyn_materials.add(StandardDynMaterial {
-        base: StandardMaterial {
-            base_color_texture: Some(asset_server.load("textures/1024x1024_test.png")),
-            ..default()
-        },
-        extension: dyn_material,
-    }));
     let cube = Mesh3d(
         meshes.add(
             Mesh::from(Cuboid::from_length(1.0))
@@ -209,20 +340,30 @@ fn setup(
                 .unwrap(),
         ),
     );
-    // back cube
-    commands.spawn((
-        cube.clone(),
-        mat1.clone(),
-        Transform::from_xyz(-1.0, 0.0, -1.0),
-        Name::new("Back cube"),
-    ));
-    // front cube
-    commands.spawn((
-        cube.clone(),
-        mat1.clone(),
-        Transform::from_xyz(1.0, 0.0, 0.8),
-        Name::new("Front cube"),
-    ));
+    let base = StandardMaterial {
+        base_color_texture: Some(asset_server.load("textures/1024x1024_test.png")),
+        ..default()
+    };
+    // Parent cube with material 1.
+    create_cube_with_children(
+        &mut commands,
+        Vec3::new(-1.0, 0.0, -1.0),
+        &base,
+        &cube,
+        &mut dyn_materials,
+        1,
+    );
+
+    // Parent cube with material 2.
+    create_cube_with_children(
+        &mut commands,
+        Vec3::new(1.0, 0.0, 0.8),
+        &base,
+        &cube,
+        &mut dyn_materials2,
+        2,
+    );
+
     // light
     commands.spawn((
         PointLight {

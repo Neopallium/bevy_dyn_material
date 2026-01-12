@@ -50,8 +50,8 @@ fn padding_write_into<T: WriteInto + ShaderSize, B: BufferMut>(
     *written += padding + size;
 }
 
-impl From<&DynMaterial> for DynUniformData {
-    fn from(material: &DynMaterial) -> Self {
+impl<const I: usize> From<&DynMaterial<I>> for DynUniformData {
+    fn from(material: &DynMaterial<I>) -> Self {
         let mut data = DynUniformData::default();
         let mut writer = Writer::new(&DYN_UNIFORM_DATA, &mut data.0, 0)
             .expect("Failed to create Writer for DynUniformData");
