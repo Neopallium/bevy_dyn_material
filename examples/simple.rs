@@ -5,9 +5,7 @@ use bevy::{
     input::common_conditions::input_toggle_active,
     prelude::*,
 };
-use bevy_egui::{
-    EguiContexts, EguiPlugin, EguiPrimaryContextPass, egui, input::egui_wants_any_keyboard_input,
-};
+use bevy_egui::{EguiContexts, EguiPlugin, EguiPrimaryContextPass, egui};
 
 use bevy_dyn_material::*;
 
@@ -31,10 +29,10 @@ fn main() {
 
     app.add_plugins(DynMaterialPlugin)
         .add_plugins(
-            bevy_inspector_egui::quick::WorldInspectorPlugin::default().run_if(
-                not(egui_wants_any_keyboard_input).and(input_toggle_active(false, KeyCode::KeyE)),
-            ),
+            bevy_inspector_egui::quick::WorldInspectorPlugin::default()
+                .run_if(input_toggle_active(false, KeyCode::Escape)),
         )
+        .init_resource::<ShaderEditor>()
         .add_plugins(bevy_panorbit_camera::PanOrbitCameraPlugin)
         .add_systems(Startup, setup)
         .add_systems(EguiPrimaryContextPass, edit_shader)
@@ -49,16 +47,30 @@ fn handle_quit(input: Res<ButtonInput<KeyCode>>, mut exit: MessageWriter<AppExit
     }
 }
 
+#[derive(Resource)]
 pub struct ShaderEditor {
     code: String,
     changed: bool,
+    pub material: DynMaterial,
 }
 
 impl Default for ShaderEditor {
     fn default() -> Self {
-        Self {
-            changed: false, //true,
-            code: r#"
+        let mut material = DynMaterial::default();
+        // Set some values in the dynamic material.
+        material.push_value("float".to_string(), DynMaterialValue::Float(0.5));
+        material.push_value("float2".to_string(), DynMaterialValue::Float(0.2));
+        material.push_value(
+            "color".to_string(),
+            DynMaterialValue::Color(Color::linear_rgba(1.0, 0.0, 0.0, 1.0)),
+        );
+        material.push_value("float3".to_string(), DynMaterialValue::Float(0.1));
+
+        let bindings = material.shader_code_bindings("DynUniforms", "material_u");
+
+        let mut code = String::new();
+        code.push_str(
+            r#"
 #ifdef PREPASS_PIPELINE
 #import bevy_pbr::{
   prepass_io::{Vertex, VertexOutput, FragmentOutput},
@@ -69,17 +81,28 @@ impl Default for ShaderEditor {
 }
 #endif
 
+"#,
+        );
+        code.push_str(&bindings);
+        code.push_str(
+            r#"
+
 @fragment
 fn fragment(
   v_in: VertexOutput,
   @builtin(front_facing) is_front: bool,
 ) -> FragmentOutput {
   var out: FragmentOutput;
-  out.color = vec4<f32>(0.9, 0.2, 0.3, 1.0);
+  out.color = vec4<f32>(material_u.float, material_u.float2, material_u.float3 , 0.0);
+  out.color = material_u.color;
   return out;
-}
-"#
-            .to_string(),
+}"#,
+        );
+
+        Self {
+            changed: false, //true,
+            material,
+            code,
         }
     }
 }
@@ -93,7 +116,7 @@ impl ShaderEditor {
     }
 
     pub fn ui(&mut self, ui: &mut egui::Ui) {
-        let Self { code, changed } = self;
+        let Self { code, changed, .. } = self;
 
         let theme = egui_extras::syntax_highlighting::CodeTheme::from_memory(ui.ctx(), ui.style());
         let mut layouter = |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap_width: f32| {
@@ -132,7 +155,7 @@ impl ShaderEditor {
 fn edit_shader(
     input: Res<ButtonInput<KeyCode>>,
     mut show_editor: Local<bool>,
-    mut editor: Local<ShaderEditor>,
+    mut editor: ResMut<ShaderEditor>,
     mut contexts: EguiContexts,
     mut shaders: ResMut<Assets<Shader>>,
     mut materials: ResMut<Assets<StandardDynMaterial>>,
@@ -157,11 +180,14 @@ fn edit_shader(
 /// set up a simple 3D scene
 fn setup(
     mut commands: Commands,
+    editor: Res<ShaderEditor>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut dyn_materials: ResMut<Assets<StandardDynMaterial>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     asset_server: Res<AssetServer>,
 ) {
+    let dyn_material = editor.material.clone();
+
     // circular base
     commands.spawn((
         Mesh3d(meshes.add(Circle::new(4.0))),
@@ -174,7 +200,7 @@ fn setup(
             base_color_texture: Some(asset_server.load("textures/1024x1024_test.png")),
             ..default()
         },
-        extension: DynMaterial { shaders: default() },
+        extension: dyn_material,
     }));
     let cube = Mesh3d(
         meshes.add(
