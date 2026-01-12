@@ -35,11 +35,18 @@ pub type StandardDynMaterial<const I: usize = 1> =
 pub type StandardDynMaterial2 = StandardDynMaterial<2>;
 pub type DynMaterial2 = DynMaterial<2>;
 
+#[derive(Reflect, Default, Debug, Clone)]
+#[reflect(Default, Debug)]
+pub struct NamedTexture {
+    pub name: String,
+    pub texture: Handle<Image>,
+}
+
 #[derive(Asset, Reflect, Debug, Clone)]
 #[reflect(Default, Debug)]
 pub struct DynMaterial<const I: usize = 1> {
     pub uniform: DynUniforms,
-    pub textures_2d: Vec<Handle<Image>>,
+    pub textures_2d: Vec<NamedTexture>,
     #[reflect(ignore)]
     pub shaders: MaterialShaders,
 }
@@ -48,7 +55,7 @@ impl<const I: usize> Default for DynMaterial<I> {
     fn default() -> Self {
         Self {
             uniform: Default::default(),
-            textures_2d: vec![],
+            textures_2d: Default::default(),
             shaders: Default::default(),
         }
     }
@@ -71,12 +78,17 @@ impl<const I: usize> DynMaterial<I> {
 @group(#{{MATERIAL_BIND_GROUP}}) @binding({DYN_MATERIAL_BINDING_START}) var<uniform> {uniform_name}: {uniform_ty_name};
 "#));
         // Add texture and sampler bindings.
-        for idx in 0..self.textures_2d.len() {
+        for (idx, texture) in self.textures_2d.iter().enumerate() {
+            let name = if texture.name.is_empty() {
+                format!("texture_{}", idx)
+            } else {
+                texture.name.clone()
+            };
             let texture_idx = DYN_MATERIAL_BINDING_START + 1 + (idx * 2) as u32;
             let sampler_idx = texture_idx + 1;
             code.push_str(&format!(
-                r#"@group(#{{MATERIAL_BIND_GROUP}}) @binding({texture_idx}) var texture_2d_{idx}: texture_2d<f32>;
-@group(#{{MATERIAL_BIND_GROUP}}) @binding({sampler_idx}) var sampler_2d_{idx}: sampler;
+                r#"@group(#{{MATERIAL_BIND_GROUP}}) @binding({texture_idx}) var {name}_texture: texture_2d<f32>;
+@group(#{{MATERIAL_BIND_GROUP}}) @binding({sampler_idx}) var {name}_sampler: sampler;
 "#));
         }
         code
@@ -119,7 +131,7 @@ impl<const I: usize> AsBindGroup for DynMaterial<I> {
 
         for idx in 0..MAX_DYN_TEXTURE_COUNT {
             let binding_idx = DYN_MATERIAL_BINDING_START + bindings.len() as u32;
-            let texture = self.textures_2d.get(idx);
+            let texture = self.textures_2d.get(idx).map(|t| &t.texture);
 
             // Get the texture view and sampler for the texture or fallback image.
             let (texture_view, sampler) = if let Some(image) = &texture {
