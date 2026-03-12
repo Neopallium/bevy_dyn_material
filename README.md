@@ -28,5 +28,6 @@ Each parent cube and it's children use the same instance ID for their dynamic ma
 
 ## Versions
 
+- Bevy 0.18: `node_engine = "0.2.0"`
 - Bevy 0.17: `node_engine = "0.1.1"`
 

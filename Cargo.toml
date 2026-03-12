@@ -1,6 +1,6 @@
 [package]
 name = "bevy_dyn_material"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 authors = ["Robert G. Jakabosky <rjakabosky+neopallium@neoawareness.com>"]
 license = "MIT/Apache-2.0"
@@ -26,14 +26,14 @@ uuid = { version = "1", features = ["v4"] }
 
 glam = { version = "0.30", features = ["serde"] }
 
-bevy = { version = "0.17", default-features = false, features = [
+bevy = { version = "0.18", default-features = false, features = [
 	"bevy_asset",
 	"bevy_render",
 	"bevy_pbr",
 ] }
 
 [dev-dependencies]
-bevy = { version = "0.17", features = [
+bevy = { version = "0.18", features = [
 	"basis-universal",
 	"jpeg",
 	"tga",
@@ -42,12 +42,12 @@ bevy = { version = "0.17", features = [
 	"ktx2",
 ] }
 
-bevy_egui = { version = "0.38" }
+bevy_egui = { version = "0.39" }
 egui = { version = "0.33" }
 egui_extras = { version = "0.33" }
 
-bevy-inspector-egui = { version = "0.35" }
-bevy_panorbit_camera = { version = "0.33", features = ["bevy_egui"] }
+bevy-inspector-egui = { version = "0.36" }
+bevy_panorbit_camera = { version = "0.34", features = ["bevy_egui"] }
 
 # Enable a small amount of optimization in debug mode
 [profile.dev]

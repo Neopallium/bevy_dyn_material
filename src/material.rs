@@ -251,8 +251,8 @@ impl<const I: usize> AsBindGroup for DynMaterial<I> {
         entries
     }
 
-    fn label() -> Option<&'static str> {
-        Some("DynMaterial_bind_group")
+    fn label() -> &'static str {
+        "DynMaterial_bind_group"
     }
 }
 
