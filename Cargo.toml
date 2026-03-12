@@ -11,9 +11,6 @@ homepage = "https://github.com/Neopallium/bevy_dyn_material"
 
 exclude = ["examples/*", "assets/textures/*"]
 
-[patch.crates-io]
-bevy_egui = { path = "../bevy/bevy_egui/" }
-
 [features]
 default = ["egui", "file_watcher"]
 
@@ -27,6 +24,7 @@ anyhow = "1.0"
 log = "0.4"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1" }
+uuid = { version = "1", features = ["v4"] }
 
 glam = { version = "0.30", features = ["serde"] }
 
