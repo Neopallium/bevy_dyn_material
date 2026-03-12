@@ -1,8 +1,7 @@
-use crate::extended_material::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey};
 use bevy::{
     ecs::system::{SystemParamItem, lifetimeless::SRes},
     mesh::MeshVertexBufferLayoutRef,
-    pbr::{MaterialPipeline, MaterialPipelineKey},
+    pbr::*,
     prelude::*,
     reflect::Reflect,
     render::{
@@ -14,7 +13,9 @@ use bevy::{
         renderer::RenderDevice,
         texture::{FallbackImage, GpuImage},
     },
+    shader::Shader,
 };
+use uuid::Uuid;
 
 mod uniforms;
 pub use uniforms::*;
@@ -24,10 +25,29 @@ pub const MAX_DYN_TEXTURE_COUNT: usize = 4;
 /// Starting binding index for dynamic material uniforms.
 pub const DYN_MATERIAL_BINDING_START: u32 = 100;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Default)]
 pub struct MaterialShaders {
     pub vertex: Option<Handle<Shader>>,
     pub fragment: Option<Handle<Shader>>,
+}
+
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct MaterialShadersKey {
+    pub vertex: Option<AssetId<Shader>>,
+    pub fragment: Option<AssetId<Shader>>,
+}
+
+pub fn add_shader_uuid(shaders: &mut Assets<Shader>, shader: Shader) -> Handle<Shader> {
+    let handle: Handle<Shader> = Uuid::new_v4().into();
+    let _ = shaders.insert(&handle, shader);
+    handle
+}
+
+fn handle_from_asset_id<A: Asset>(id: AssetId<A>) -> Handle<A> {
+    match id {
+        AssetId::Uuid { uuid } => uuid.into(),
+        AssetId::Index { .. } => Handle::default(),
+    }
 }
 
 pub type StandardDynMaterial<const I: usize = 1> =
@@ -123,19 +143,22 @@ impl<const I: usize> DynMaterial<I> {
     }
 }
 
-impl<const I: usize> From<&DynMaterial<I>> for MaterialShaders {
+impl<const I: usize> From<&DynMaterial<I>> for MaterialShadersKey {
     fn from(material: &DynMaterial<I>) -> Self {
-        material.shaders.clone()
+        Self {
+            vertex: material.shaders.vertex.as_ref().map(|h| h.id()),
+            fragment: material.shaders.fragment.as_ref().map(|h| h.id()),
+        }
     }
 }
 
 impl<const I: usize> AsBindGroup for DynMaterial<I> {
-    type Data = MaterialShaders;
+    type Data = MaterialShadersKey;
 
     type Param = (SRes<RenderAssets<GpuImage>>, SRes<FallbackImage>);
 
     fn bind_group_data(&self) -> Self::Data {
-        MaterialShaders::from(self)
+        MaterialShadersKey::from(self)
     }
 
     fn unprepared_bind_group(
@@ -235,16 +258,22 @@ impl<const I: usize> AsBindGroup for DynMaterial<I> {
 
 impl<const I: usize> MaterialExtension for DynMaterial<I> {
     fn specialize(
-        pipeline: &MaterialPipeline,
+        _pipeline: &MaterialExtensionPipeline,
         descriptor: &mut RenderPipelineDescriptor,
-        layout: &MeshVertexBufferLayoutRef,
+        _layout: &MeshVertexBufferLayoutRef,
         key: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
-        let key = MaterialPipelineKey {
-            mesh_key: key.mesh_key,
-            bind_group_data: key.bind_group_data,
-        };
-        <Self as Material>::specialize(pipeline, descriptor, layout, key)
+        if let Some(vertex_id) = key.bind_group_data.vertex {
+            descriptor.vertex.shader = handle_from_asset_id(vertex_id);
+        }
+
+        if let Some(fragment_id) = key.bind_group_data.fragment {
+            if let Some(fragment) = descriptor.fragment.as_mut() {
+                fragment.shader = handle_from_asset_id(fragment_id);
+            }
+        }
+
+        Ok(())
     }
 }
 
@@ -257,13 +286,13 @@ impl<const I: usize> Material for DynMaterial<I> {
     ) -> Result<(), SpecializedMeshPipelineError> {
         //eprintln!("-- mesh.layout={layout:#?}");
         //eprintln!("-- pipeline.layout={:#?}", descriptor.layout);
-        if let Some(new_vertex) = key.bind_group_data.vertex {
-            descriptor.vertex.shader = new_vertex;
+        if let Some(vertex_id) = key.bind_group_data.vertex {
+            descriptor.vertex.shader = handle_from_asset_id(vertex_id);
         }
 
-        if let Some(new_fragment) = key.bind_group_data.fragment {
+        if let Some(fragment_id) = key.bind_group_data.fragment {
             if let Some(fragment) = descriptor.fragment.as_mut() {
-                fragment.shader = new_fragment;
+                fragment.shader = handle_from_asset_id(fragment_id);
             }
         }
 

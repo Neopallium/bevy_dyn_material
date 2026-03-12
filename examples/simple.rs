@@ -220,9 +220,15 @@ fn shader_editor_mat<const I: usize>(
 
         if let Some(shader) = editor.recompile() {
             eprintln!("Recompile shader: {shader:#?}");
-            let shader = shaders.add(shader);
             if let Some(mat) = materials.get_mut(&material.0) {
-                mat.extension.shaders.fragment = Some(shader.clone());
+                if let Some(existing) = &mat.extension.shaders.fragment {
+                    if let Some(s) = shaders.get_mut(existing) {
+                        *s = shader;
+                    }
+                } else {
+                    let handle = add_shader_uuid(&mut shaders, shader);
+                    mat.extension.shaders.fragment = Some(handle);
+                }
             }
         }
     }
