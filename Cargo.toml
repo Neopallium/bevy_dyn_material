@@ -12,12 +12,10 @@ homepage = "https://github.com/Neopallium/bevy_dyn_material"
 exclude = ["examples/*", "assets/textures/*"]
 
 [features]
-default = ["egui", "file_watcher"]
+default = ["file_watcher"]
 
 # file/embed watcher
 file_watcher = ["bevy/file_watcher", "bevy/embedded_watcher"]
-
-egui = ["dep:egui", "egui_extras"]
 
 [dependencies]
 anyhow = "1.0"
@@ -33,9 +31,6 @@ bevy = { version = "0.17", default-features = false, features = [
 	"bevy_render",
 	"bevy_pbr",
 ] }
-bevy_egui = { version = "0.38", default-features = false }
-egui = { version = "0.33", default-features = false, optional = true }
-egui_extras = { version = "0.33", default-features = false, optional = true }
 
 [dev-dependencies]
 bevy = { version = "0.17", features = [
